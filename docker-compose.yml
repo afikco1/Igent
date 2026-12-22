@@ -1,0 +1,73 @@
+# ============================================================
+#  Igent - הרצה של כל המערכת עם Docker
+#
+#    docker compose up -d --build
+#
+#  האתר:      http://localhost:8081
+#  REST API:  http://localhost:5002/api
+#  MySQL:     localhost:3308
+#
+#  מפתח Gemini נקרא מהקובץ Backend/.env
+#
+#  זהירות: docker compose down -v
+#          הדגל -v מוחק את כל השיחות.
+# ============================================================
+
+name: igent
+
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: igent_mysql
+    restart: unless-stopped
+    # סיסמאות לפיתוח מקומי בלבד
+    environment:
+      MYSQL_ROOT_PASSWORD: igent_root_password
+      MYSQL_DATABASE: igent_db
+      MYSQL_USER: igent_user
+      MYSQL_PASSWORD: igent_password
+    ports:
+      - "127.0.0.1:3308:3306"
+    volumes:
+      - igent_mysql_data:/var/lib/mysql
+      # רץ רק בפעם הראשונה, כשהמסד עוד ריק
+      - ./Database/schema.sql:/docker-entrypoint-initdb.d/schema.sql:ro
+      # לכאן נשמר קובץ הייצוא export.sql
+      - ./Database:/database
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -u root -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  backend:
+    build: ./Backend
+    container_name: igent_backend
+    restart: unless-stopped
+    env_file:
+      - path: ./Backend/.env
+        required: false
+    # בתוך Docker פונים למסד לפי שם השירות, ולכן הערכים האלה גוברים על .env
+    environment:
+      DB_HOST: mysql
+      DB_PORT: 3306
+      DB_USER: igent_user
+      DB_PASSWORD: igent_password
+      DB_NAME: igent_db
+    ports:
+      - "127.0.0.1:5002:5002"
+    depends_on:
+      mysql:
+        condition: service_healthy
+
+  frontend:
+    build: ./Frontend
+    container_name: igent_frontend
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:8081:80"
+    depends_on:
+      - backend
+
+volumes:
+  igent_mysql_data:
